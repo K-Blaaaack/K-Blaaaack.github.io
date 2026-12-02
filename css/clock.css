@@ -78,7 +78,7 @@ body {
 }
 
 /* 有背景图时给农历行一点投影，避免和照片纹理糊在一起 */
-[data-has-bg="1"] .lunar {
+[data-has-bg="1"] .dateline {
   text-shadow: 0 1px 10px rgba(0, 0, 0, .95), 0 0 3px rgba(0, 0, 0, .8);
 }
 [data-has-bg="1"] .hint { text-shadow: 0 1px 6px rgba(0, 0, 0, .9); }
@@ -179,8 +179,9 @@ body {
 [data-bg="0"] .face,
 [data-plate="0"] .face { background: none; }
 
-/* 无遮罩：没有卡板也就没有中缝，只留数字自己翻 */
-[data-plate="0"] .card::after { display: none; }
+/* 没有卡板、或者压根不翻页（跳动）时，中缝就没有意义 */
+[data-plate="0"] .card::after,
+[data-flip="0"] .card::after { display: none; }
 
 .half--t .face,
 .flap--t .face { top: 0; }
@@ -286,8 +287,8 @@ body {
   100% { transform: scaleY(1); }
 }
 
-/* ---------------- 农历 ---------------- */
-.lunar {
+/* ---------------- 日期行 ---------------- */
+.dateline {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -302,21 +303,22 @@ body {
   transition: opacity .45s ease, transform .45s ease;
 }
 
-.lunar[hidden] { display: none; }
+.dateline[hidden] { display: none; }
 
-.lunar.is-in { opacity: 1; transform: none; }
-.lunar:not(.is-in) { opacity: 0; transform: translateY(-4px); }
+.dateline.is-in { opacity: 1; transform: none; }
+.dateline:not(.is-in) { opacity: 0; transform: translateY(-4px); }
 
-.lunar .tag {
+.dateline .tag {
   font-size: .92em;
   letter-spacing: .2em;
   color: var(--lunar-c);
   opacity: .62;
 }
 
-.lunar .sep { opacity: .28; font-style: normal; }
+.dateline .sep { opacity: .28; font-style: normal; }
+.dateline .w { opacity: .72; letter-spacing: .16em; }
 
-.lunar .fest { color: #cfcfcf; letter-spacing: .16em; }
+.dateline .fest { color: #cfcfcf; letter-spacing: .16em; }
 
 /* ---------------- 角落按钮 ---------------- */
 .corner {
@@ -814,14 +816,14 @@ body {
 
 @media (orientation: portrait) and (max-height: 620px) {
   :root { --card-cap: 26vh; }
-  .lunar { font-size: 10.5px; }
+  .dateline { font-size: 10.5px; }
   .stage { gap: calc(var(--card) * .05); }
 }
 
 /* ---------------- 自适应 ---------------- */
 @media (max-width: 720px) {
   .panel { width: min(92vw, 340px); }
-  .lunar { font-size: 11px; letter-spacing: .1em; gap: .4em; }
+  .dateline { font-size: 11px; letter-spacing: .1em; gap: .4em; }
 }
 
 @media (max-height: 480px) {
@@ -834,5 +836,5 @@ body {
   :root { --dur: 1ms; }
   .panel { animation: none; }
   .watch { animation: none; }
-  .lunar { transition: none; }
+  .dateline { transition: none; }
 }

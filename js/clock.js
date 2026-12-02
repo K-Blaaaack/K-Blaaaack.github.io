@@ -29,7 +29,8 @@
     opacity: 100,
     showBg: true,
     showSecond: true,
-    lunar: false,
+    greg: true,         // 公历日期
+    lunar: false,       // 农历
     veil: 45,
     spinH: 0,
     spinM: 5,
@@ -202,7 +203,7 @@
 
   /* ================= 渲染 ================= */
   var timerEl = $('#timer');
-  var lunarEl = $('#lunar');
+  var dateEl = $('#dateLine');
   var watchEl = $('#watch');
   var ppBtn = $('#ppBtn');
 
@@ -243,8 +244,8 @@
     cardM.set(pad2(m), '', instant);
     if (state.showSecond) cardS.set(pad2(s), '', instant);
 
-    // 农历日期跨天时才重算
-    if (state.lunar) syncLunar();
+    // 日期行只在跨天/开关变化时重算
+    if (state.greg || state.lunar) syncDate();
   }
 
   function finishCountdown() {
@@ -353,7 +354,6 @@
   /* ================= 农历（按需加载） ================= */
   var lunarApi = null;
   var lunarLoading = false;
-  var lunarCache = { key: '', html: '' };
 
   function loadLunar(done) {
     if (lunarApi) { done(); return; }
@@ -370,48 +370,61 @@
 
   function dayKey(d) { return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
 
-  function syncLunar() {
-    if (!state.lunar) return;
-    loadLunar(function () {
-      if (!state.lunar || !lunarApi) return;
-      var d = new Date();
-      if (!lunarEl.firstChild) lunarEl.hidden = true;
-      var key = dayKey(d);
-      if (key !== lunarCache.key) {
-        lunarCache.key = key;
-        lunarCache.html = buildLunar(lunarApi.get(d));
-        lunarEl.innerHTML = lunarCache.html;
-        lunarEl.hidden = false;
-        requestAnimationFrame(function () { lunarEl.classList.add('is-in'); });
-      }
-    });
-  }
+  var WEEK = ['日', '一', '二', '三', '四', '五', '六'];
+  var dateCache = { key: '', html: '' };
 
-  function buildLunar(info) {
-    if (!info) return '';
-    var parts = [];
-    parts.push('<span class="tag">农历</span>');
-    parts.push('<span class="md">' + info.monthName + info.dayName + '</span>');
-    parts.push('<i class="sep">·</i>');
-    parts.push('<span class="gz">' + info.ganZhi + info.zodiac + '年</span>');
-    var tail = info.festival || info.term;
-    if (tail) {
-      parts.push('<i class="sep">·</i>');
-      parts.push(info.festival
-        ? '<span class="fest">' + info.festival + '</span>'
-        : '<span class="term">' + tail + '</span>');
+  function seg(cls, text) { return '<span class="' + cls + '">' + text + '</span>'; }
+
+  function buildDateLine() {
+    var out = [];
+    var now = new Date();
+
+    if (state.greg) {
+      out.push(seg('d', now.getFullYear() + '年' + (now.getMonth() + 1) + '月' + now.getDate() + '日'));
+      out.push(seg('w', '星期' + WEEK[now.getDay()]));
     }
-    return parts.join('');
+
+    if (state.lunar && lunarApi) {
+      var info = lunarApi.get(now);
+      if (info) {
+        if (out.length) out.push('<i class="sep">·</i>');
+        out.push(seg('tag', '农历'));
+        out.push(seg('md', info.monthName + info.dayName));
+        out.push('<i class="sep">·</i>');
+        out.push(seg('gz', info.ganZhi + info.zodiac + '年'));
+        var tail = info.festival || info.term;
+        if (tail) {
+          out.push('<i class="sep">·</i>');
+          out.push(seg(info.festival ? 'fest' : 'term', tail));
+        }
+      }
+    }
+    return out.join('');
   }
 
-  function setLunar(on) {
-    state.lunar = !!on;
-    if (!on) {
-      lunarEl.hidden = true;
-      lunarEl.classList.remove('is-in');
+  function syncDate() {
+    if (!state.greg && !state.lunar) {
+      dateEl.hidden = true;
+      dateEl.classList.remove('is-in');
+      dateCache.key = '';
       return;
     }
-    syncLunar();
+
+    // 开了农历但模块还没到：先把公历摆出来，加载完再补全
+    if (state.lunar && !lunarApi) loadLunar(function () { syncDate(); })
+
+    var now = new Date();
+    var key = [state.greg ? 1 : 0, state.lunar ? 1 : 0, lunarApi ? 1 : 0, dayKey(now)].join('|');
+    if (key !== dateCache.key) {
+      dateCache.key = key;
+      dateCache.html = buildDateLine();
+      dateEl.innerHTML = dateCache.html;
+    }
+
+    if (dateEl.hidden) {
+      dateEl.hidden = false;
+      requestAnimationFrame(function () { dateEl.classList.add('is-in'); });
+    }
   }
 
   /* ================= 亮度 / 缩放 / 背景 ================= */
@@ -454,6 +467,7 @@
 
   function applyStyle() {
     root.dataset.plate = state.cardStyle ? '1' : '0';   // 别叫 data-card，会和面板里的按钮属性撞
+    root.dataset.flip = state.anim ? '1' : '0';
     root.style.setProperty('--weight', state.weight);
     root.style.setProperty('--dur', clamp(state.dur, 200, 900) + 'ms');
     rowDur.hidden = !state.anim;      // 跳动模式下调时长没有意义
@@ -723,7 +737,7 @@
   });
 
   // —— 显示项
-  var ckBg = $('#ckBg'), ckSec = $('#ckSec'), ckLunar = $('#ckLunar');
+  var ckBg = $('#ckBg'), ckSec = $('#ckSec'), ckGreg = $('#ckGreg'), ckLunar = $('#ckLunar');
 
   ckBg.addEventListener('change', function () {
     state.showBg = ckBg.checked; applyShowBg(state.showBg); saveState();
@@ -731,8 +745,18 @@
   ckSec.addEventListener('change', function () {
     state.showSecond = ckSec.checked; applyShowSecond(state.showSecond); saveState(); kick();
   });
+  ckGreg.addEventListener('change', function () {
+    state.greg = ckGreg.checked;
+    dateCache.key = '';
+    syncDate();
+    saveState();
+  });
+
   ckLunar.addEventListener('change', function () {
-    setLunar(ckLunar.checked); saveState();
+    state.lunar = ckLunar.checked;
+    dateCache.key = '';
+    syncDate();
+    saveState();
   });
 
   // —— 正计时
@@ -893,8 +917,8 @@
   applyShowSecond(state.showSecond);
   ckBg.checked = state.showBg;
   ckSec.checked = state.showSecond;
+  ckGreg.checked = state.greg;
   ckLunar.checked = state.lunar;
-  if (state.lunar) setLunar(true);
 
   render();
   schedule();

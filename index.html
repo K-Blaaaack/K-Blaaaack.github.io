@@ -8,7 +8,7 @@
 <meta name="description" content="翻页时钟 — 极简全屏翻页时钟，支持农历、正计时、倒计时与自定义时间。">
 <title>翻页时钟</title>
 <link rel="icon" href="favicon.ico">
-<link rel="stylesheet" href="css/clock.css?v=20261202.4">
+<link rel="stylesheet" href="css/clock.css?v=20261202.5">
 </head>
 <body>
 
@@ -16,7 +16,7 @@
 
 <main class="stage" id="stage">
   <div class="timer" id="timer" aria-hidden="true"></div>
-  <div class="lunar" id="lunar" hidden></div>
+  <div class="dateline" id="dateLine" hidden></div>
 
   <div class="watch" id="watch" hidden>
     <button class="watch__pp" id="ppBtn" type="button" aria-label="暂停">
@@ -122,6 +122,11 @@
         <span class="lb">显示</span>
         <label class="chk"><input type="checkbox" id="ckBg" checked><span>背景</span></label>
         <label class="chk"><input type="checkbox" id="ckSec" checked><span>秒</span></label>
+      </li>
+
+      <li>
+        <span class="lb">日历</span>
+        <label class="chk"><input type="checkbox" id="ckGreg" checked><span>公历</span></label>
         <label class="chk"><input type="checkbox" id="ckLunar"><span>农历</span></label>
       </li>
 
@@ -184,6 +189,6 @@
 
 <noscript><p class="noscript">翻页时钟需要 JavaScript。</p></noscript>
 
-<script src="js/clock.js?v=20261202.4" defer></script>
+<script src="js/clock.js?v=20261202.5" defer></script>
 </body>
 </html>
