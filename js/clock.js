@@ -176,8 +176,9 @@
   timerEl.appendChild(cardM.el);
   timerEl.appendChild(cardS.el);
 
-  function hourText(h, wrap12) {
-    if (state.hourFormat === 0) return wrap12 ? String(h % 12 || 12) : String(h);
+  function hourText(h, isClock) {
+    if (!isClock) return pad2(h);                      // 计时模式统一补零，竖屏下单张卡只有一个「0」太空
+    if (state.hourFormat === 0) return String(h % 12 || 12);
     return state.hourFormat === 1 ? String(h) : pad2(h);
   }
 

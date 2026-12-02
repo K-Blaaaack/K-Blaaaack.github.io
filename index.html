@@ -15,6 +15,20 @@
 <main class="stage" id="stage">
   <div class="timer" id="timer" aria-hidden="true"></div>
   <div class="lunar" id="lunar" hidden></div>
+
+  <div class="watch" id="watch" hidden>
+    <button class="watch__pp" id="ppBtn" type="button" aria-label="暂停">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path class="i-pause" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
+        <path class="i-play" d="M6 4l15 8-15 8z"/>
+      </svg>
+    </button>
+    <button class="watch__x" id="xBtn" type="button" aria-label="关闭计时" title="关闭计时">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
+      </svg>
+    </button>
+  </div>
 </main>
 
 <button class="corner corner--fs" id="fsBtn" type="button" aria-label="全屏" title="全屏 (F)">
@@ -23,20 +37,6 @@
     <path class="i-exit" d="M6 21v-3H3v-2h5v5zm10 0v-5h5v2h-3v3zM3 8V6h3V3h2v5zm13 0V3h2v3h3v2z"/>
   </svg>
 </button>
-
-<div class="watch" id="watch" hidden>
-  <button class="watch__pp" id="ppBtn" type="button" aria-label="暂停">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path class="i-pause" d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>
-      <path class="i-play" d="M6 4l15 8-15 8z"/>
-    </svg>
-  </button>
-  <button class="watch__x" id="xBtn" type="button" aria-label="关闭计时" title="关闭计时">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
-    </svg>
-  </button>
-</div>
 
 <div class="setbox" id="setbox">
   <button class="gear" id="gear" type="button" aria-label="设置" aria-expanded="false" aria-controls="panel">

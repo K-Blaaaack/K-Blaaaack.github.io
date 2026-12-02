@@ -12,12 +12,14 @@
 
   /* —— 尺寸体系：一次算好，全站复用（无 JS 参与布局）—— */
   --scale: .8;
-  --card-w: 30vw;
-  --card-cap: 68vh;
-  --card: calc(min(var(--card-w), var(--card-cap)) * var(--scale));
+  --aspect: 1;                                     /* 卡片宽 / 高 */
+  --card-w: 30vw;                                  /* 宽度基准 */
+  --card-cap: 68vh;                                /* 高度上限 */
+  --card: calc(min(var(--card-w), var(--card-cap) * var(--aspect)) * var(--scale));
+  --card-h: calc(var(--card) / var(--aspect));
   --gap: calc(var(--card) * .0833);
-  --radius: calc(var(--card) * .08);
-  --seam: calc(var(--card) * .015);
+  --radius: calc(min(var(--card), var(--card-h)) * .08);
+  --seam: calc(var(--card-h) * .015);
   --dur: 520ms;
 
   /* —— 材质（亮度调节由 JS 写入这三个变量，不再用 filter）—— */
@@ -80,11 +82,11 @@ body {
 .card {
   position: relative;
   width: var(--card);
-  height: var(--card);
+  height: var(--card-h);
   border-radius: var(--radius);
   background: #000;
   /* 透视：景深很浅，只给折页一点点立体感，叶片不会“跳出”卡面 */
-  perspective: calc(var(--card) * 6);
+  perspective: calc(var(--card-h) * 6);
   perspective-origin: 50% 50%;
   overflow: hidden;
   isolation: isolate;
@@ -134,7 +136,7 @@ body {
   position: absolute;
   left: 0;
   width: 100%;
-  height: var(--card);
+  height: var(--card-h);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -150,7 +152,7 @@ body {
 .flap--b .face { bottom: 0; }
 
 .digit {
-  font-size: calc(var(--card) * .825);
+  font-size: calc(var(--card-h) * .825);
   font-weight: 700;
   line-height: 1;
   color: var(--digit);
@@ -165,7 +167,7 @@ body {
   left: 12.5%;
   top: 17%;
   transform: translate(-50%, -50%);
-  font-size: calc(var(--card) * .1);
+  font-size: calc(var(--card-h) * .1);
   font-weight: 700;
   line-height: 1;
   color: var(--ampm);
@@ -655,6 +657,12 @@ body {
 
 .hint kbd:first-child { margin-left: 0; }
 
+/* 触屏设备没有键盘，快捷键提示没意义，也让出竖直空间 */
+@media (hover: none) {
+  .hint { display: none; }
+  .spin__up, .spin__dn { opacity: .6; }
+}
+
 .noscript {
   position: fixed;
   inset: auto 0 40% 0;
@@ -662,6 +670,60 @@ body {
   color: #888;
   text-align: center;
   font-size: 14px;
+}
+
+/* ---------------- 竖屏：卡片纵向堆叠 ---------------- */
+/* 竖屏下三张卡横排只剩窄窄一条，改为自上而下竖排，卡片尺寸同时受宽度与高度约束 */
+@media (orientation: portrait) {
+  :root {
+    /* 竖排时高度是瓶颈：卡片略扁一点（1.22:1），既撑满屏宽又不至于把字号压小 */
+    --aspect: 1.22;
+    --card-w: 92vw;
+    --card-cap: 32vh;
+    --gap: calc(var(--card-h) * .095);
+  }
+
+  [data-sec="0"] {
+    --card-w: 92vw;
+    --card-cap: 54vh;
+  }
+
+  .timer {
+    flex-direction: column;
+  }
+
+  .stage {
+    gap: calc(var(--card) * .075);
+  }
+
+  /* 计时条回到正常流，永远压不到卡片 */
+  .watch {
+    position: static;
+    left: auto;
+    bottom: auto;
+    transform: none;
+    margin-top: 2px;
+    animation: fadeInFlat .28s ease both;
+  }
+
+  .watch.is-paused { animation: none; }
+}
+
+@keyframes fadeInFlat {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* 竖屏大屏（竖放的显示器）：可用高度更多，卡片再放一档 */
+@media (orientation: portrait) and (min-height: 1100px) {
+  :root { --card-cap: 35vh; }
+  [data-sec="0"] { --card-cap: 58vh; }
+}
+
+@media (orientation: portrait) and (max-height: 620px) {
+  :root { --card-cap: 26vh; }
+  .lunar { font-size: 10.5px; }
+  .stage { gap: calc(var(--card) * .05); }
 }
 
 /* ---------------- 自适应 ---------------- */
