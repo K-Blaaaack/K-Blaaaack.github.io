@@ -1,0 +1,661 @@
+/* ============================================================
+   翻页时钟 · 现代重实现
+   - 零依赖、零框架：全部逻辑 ~10KB
+   - 翻转动画交给 CSS 3D + 合成层，JS 不再逐帧绘制
+   - 单一定时器，对齐整秒边界，页面隐藏即停摆
+   - 农历模块按需懒加载（js/lunar.js）
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var root = document.documentElement;
+  var $ = function (sel, ctx) { return (ctx || document).querySelector(sel); };
+
+  /* ================= 默认值与持久化 ================= */
+  var DEFAULTS = {
+    hourFormat: 0,      // 0 = 12h(带 AM/PM)  1 = 24h  2 = 024h(补零)
+    scale: 80,
+    brightness: 100,
+    showBg: true,
+    showSecond: true,
+    lunar: false,
+    spinH: 0,
+    spinM: 5,
+    spinS: 0
+  };
+  var STORE_KEY = 'flipclock.v2';
+  var state = readState();
+
+  function readState() {
+    var s = {};
+    for (var k in DEFAULTS) s[k] = DEFAULTS[k];
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (raw) {
+        var o = JSON.parse(raw);
+        for (var key in s) {
+          if (o[key] !== undefined && typeof o[key] === typeof s[key]) s[key] = o[key];
+        }
+      } else {
+        // 兼容旧版页面留下的 localStorage.info
+        var old = localStorage.getItem('info');
+        if (old) {
+          var v = JSON.parse(old);
+          if (typeof v.hourFormat === 'number') s.hourFormat = v.hourFormat;
+          if (typeof v.scale === 'number') s.scale = v.scale;
+          if (typeof v.brightness === 'number') s.brightness = v.brightness;
+          if (typeof v.showBg === 'boolean') s.showBg = v.showBg;
+          if (typeof v.showSecond === 'boolean') s.showSecond = v.showSecond;
+          if (typeof v.my_h === 'number') s.spinH = v.my_h;
+          if (typeof v.my_m === 'number') s.spinM = v.my_m;
+          if (typeof v.my_s === 'number') s.spinS = v.my_s;
+        }
+      }
+    } catch (e) { /* 隐私模式等：静默降级 */ }
+    return s;
+  }
+
+  var saveTimer = 0;
+  function saveState() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+    }, 240);
+  }
+
+  /* ================= 工具 ================= */
+  function pad2(n) { return n < 10 ? '0' + n : String(n); }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  /* ================= 卡片 ================= */
+  var FACE = '<div class="face"><span class="digit"></span><span class="ampm"></span></div>';
+  var CARD_HTML =
+    '<div class="half half--t">' + FACE + '</div>' +
+    '<div class="half half--b">' + FACE + '</div>' +
+    '<div class="flap flap--t">' + FACE + '</div>' +
+    '<div class="flap flap--b">' + FACE + '</div>';
+
+  // 与旧版一致：AM 印在上半张、PM 印在下半张，各自随叶片翻走
+  function paint(face, text, ap, bottom) {
+    var d = face.firstElementChild, a = face.lastElementChild;
+    if (d.textContent !== text) d.textContent = text;
+    var label = ap ? (bottom ? (ap === 'PM' ? 'PM' : '') : (ap === 'AM' ? 'AM' : '')) : '';
+    if (a.textContent !== label) a.textContent = label;
+  }
+
+  function makeCard() {
+    var el = document.createElement('div');
+    el.className = 'card';
+    el.innerHTML = CARD_HTML;
+
+    var ht = el.querySelector('.half--t .face');
+    var hb = el.querySelector('.half--b .face');
+    var ft = el.querySelector('.flap--t .face');
+    var fb = el.querySelector('.flap--b .face');
+
+    var cur = null, curAp = '', settled = false, fallback = 0;
+
+    function settle() {
+      clearTimeout(fallback);
+      el.classList.remove('is-flipping');
+      paint(ht, cur, curAp, false);
+      paint(hb, cur, curAp, true);
+      settled = true;
+    }
+
+    // 第二片（落在下方的新值）结束即完成
+    el.addEventListener('animationend', function (e) {
+      if (e.animationName === 'flapBot' && e.target.classList.contains('flap--b')) settle();
+    });
+
+    return {
+      el: el,
+      set: function (text, ap, instant) {
+        ap = ap || '';
+        if (text === cur && ap === curAp) return;
+
+        var prev = cur, prevAp = curAp;
+        cur = text; curAp = ap;
+
+        if (instant || !settled) {
+          settle();
+          paint(ft, cur, curAp, false);
+          paint(fb, cur, curAp, true);
+          return;
+        }
+
+        // 静态面：上半显示新值，下半保持旧值
+        paint(ht, text, ap, false);
+        paint(hb, prev, prevAp, true);
+        // 叶片：上叶带走旧值，下叶落在新值
+        paint(ft, prev, prevAp, false);
+        paint(fb, text, ap, true);
+
+        if (el.classList.contains('is-flipping')) {
+          el.classList.remove('is-flipping');
+          void el.offsetWidth;          // 仅在中途重启时才强制回流
+        }
+        el.classList.add('is-flipping');
+
+        clearTimeout(fallback);
+        fallback = setTimeout(settle, 900);
+      }
+    };
+  }
+
+  /* ================= 时间源 ================= */
+  var mode = 0;           // 0 时钟 / 1 倒计时 / 2 正计时
+  var running = false;
+  var origin = 0;         // 倒计时：目标时间戳；正计时：起点时间戳
+  var acc = 0;            // 暂停时冻结的毫秒数
+  var total = 0;          // 倒计时总时长
+  var tickId = 0;
+
+  function nowMs() { return Date.now(); }
+
+  function remainMs() { return Math.max(0, origin - nowMs()); }
+  function elapsedMs() { return Math.max(0, nowMs() - origin); }
+
+  function hmsFrom(ms, round) {
+    var t = Math.max(0, round === 'up' ? Math.ceil(ms / 1000) : Math.floor(ms / 1000));
+    return {
+      h: Math.floor(t / 3600),
+      m: Math.floor(t / 60) % 60,
+      s: t % 60
+    };
+  }
+
+  /* ================= 渲染 ================= */
+  var timerEl = $('#timer');
+  var lunarEl = $('#lunar');
+  var watchEl = $('#watch');
+  var ppBtn = $('#ppBtn');
+
+  var cardH = makeCard(), cardM = makeCard(), cardS = makeCard();
+  timerEl.appendChild(cardH.el);
+  timerEl.appendChild(cardM.el);
+  timerEl.appendChild(cardS.el);
+
+  function hourText(h, wrap12) {
+    if (state.hourFormat === 0) return wrap12 ? String(h % 12 || 12) : String(h);
+    return state.hourFormat === 1 ? String(h) : pad2(h);
+  }
+
+  function render() {
+    var h, m, s, ap = '';
+
+    if (mode === 0) {
+      var d = new Date();
+      h = d.getHours(); m = d.getMinutes(); s = d.getSeconds();
+      if (state.hourFormat === 0) ap = h < 12 ? 'AM' : 'PM';
+    } else if (mode === 1) {
+      var left = running ? remainMs() : acc;
+      if (left <= 0 && running) { finishCountdown(); left = 0; }
+      var t = hmsFrom(left, 'up');
+      h = t.h; m = t.m; s = t.s;
+      ap = '';
+    } else {
+      var el2 = running ? elapsedMs() : acc;
+      var e2 = hmsFrom(el2, 'down');
+      h = e2.h; m = e2.m; s = e2.s;
+      ap = '';
+    }
+
+    cardH.set(hourText(h, mode === 0), ap);
+    cardM.set(pad2(m), '');
+    if (state.showSecond) cardS.set(pad2(s), '');
+
+    // 农历日期跨天时才重算
+    if (state.lunar) syncLunar();
+  }
+
+  function finishCountdown() {
+    running = false;
+    acc = 0;
+    stopLoop();
+  }
+
+  /* ================= 走时调度 ================= */
+  // 只睡到「下一次读数真正变化」的那一刻，不用 setInterval 空转：
+  // 时钟对齐墙钟整秒；倒计时/正计时对齐自身的亚秒边界，读数不会滞后。
+  function nextDelay() {
+    var now = nowMs();
+    if (mode === 0) return 1000 - (now % 1000) + 8;
+
+    if (mode === 1) {
+      var r = origin - now;
+      if (r <= 0) return 60;
+      var w = r % 1000;                 // 距离下一次进位还有多少毫秒
+      return (w < 8 ? w + 1000 : w) + 8;
+    }
+
+    return 1000 - ((now - origin) % 1000) + 8;
+  }
+
+  function schedule() {
+    clearTimeout(tickId);
+    if (document.hidden) return;
+    if (mode !== 0 && !running) return;
+    tickId = setTimeout(function () {
+      render();
+      schedule();
+    }, nextDelay());
+  }
+
+  function stopLoop() {
+    clearTimeout(tickId);
+    tickId = 0;
+    setWatchPaused(!running);
+    schedule();
+  }
+
+  function kick() {
+    clearTimeout(tickId);
+    render();
+    schedule();
+  }
+
+  /* ================= 计时控制 ================= */
+  function setWatchPaused(paused) {
+    watchEl.classList.toggle('is-paused', !!paused);
+    ppBtn.setAttribute('aria-label', paused ? '继续' : '暂停');
+  }
+
+  function showWatch(on) {
+    watchEl.hidden = !on;
+    if (on) setWatchPaused(!running);
+  }
+
+  function startCountdown(ms) {
+    ms = Math.max(1000, ms | 0);
+    total = ms;
+    acc = ms;
+    origin = nowMs() + ms;
+    mode = 1;
+    running = true;
+    showWatch(true);
+    kick();
+  }
+
+  function startStopwatch() {
+    acc = 0;
+    origin = nowMs();
+    mode = 2;
+    running = true;
+    showWatch(true);
+    kick();
+  }
+
+  function toggleRun() {
+    if (mode === 0) return;
+    if (running) {
+      acc = mode === 1 ? remainMs() : elapsedMs();
+      running = false;
+    } else {
+      if (mode === 1) {
+        if (acc <= 0) acc = total;              // 归零后再按播放＝重来
+        origin = nowMs() + acc;
+      } else {
+        origin = nowMs() - acc;
+      }
+      running = true;
+    }
+    setWatchPaused(!running);
+    schedule();
+  }
+
+  function toClock() {
+    mode = 0;
+    running = false;
+    acc = 0;
+    showWatch(false);
+    kick();
+  }
+
+  /* ================= 农历（按需加载） ================= */
+  var lunarApi = null;
+  var lunarLoading = false;
+  var lunarCache = { key: '', html: '' };
+
+  function loadLunar(done) {
+    if (lunarApi) { done(); return; }
+    if (lunarLoading) return;
+    lunarLoading = true;
+
+    var s = document.createElement('script');
+    s.src = 'js/lunar.js';
+    s.async = true;
+    s.onload = function () { lunarApi = window.LunarCal || null; lunarLoading = false; done(); };
+    s.onerror = function () { lunarLoading = false; };
+    document.head.appendChild(s);
+  }
+
+  function dayKey(d) { return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
+
+  function syncLunar() {
+    if (!state.lunar) return;
+    loadLunar(function () {
+      if (!state.lunar || !lunarApi) return;
+      var d = new Date();
+      if (!lunarEl.firstChild) lunarEl.hidden = true;
+      var key = dayKey(d);
+      if (key !== lunarCache.key) {
+        lunarCache.key = key;
+        lunarCache.html = buildLunar(lunarApi.get(d));
+        lunarEl.innerHTML = lunarCache.html;
+        lunarEl.hidden = false;
+        requestAnimationFrame(function () { lunarEl.classList.add('is-in'); });
+      }
+    });
+  }
+
+  function buildLunar(info) {
+    if (!info) return '';
+    var parts = [];
+    parts.push('<span class="tag">农历</span>');
+    parts.push('<span class="md">' + info.monthName + info.dayName + '</span>');
+    parts.push('<i class="sep">·</i>');
+    parts.push('<span class="gz">' + info.ganZhi + info.zodiac + '年</span>');
+    var tail = info.festival || info.term;
+    if (tail) {
+      parts.push('<i class="sep">·</i>');
+      parts.push(info.festival
+        ? '<span class="fest">' + info.festival + '</span>'
+        : '<span class="term">' + tail + '</span>');
+    }
+    return parts.join('');
+  }
+
+  function setLunar(on) {
+    state.lunar = !!on;
+    if (!on) {
+      lunarEl.hidden = true;
+      lunarEl.classList.remove('is-in');
+      return;
+    }
+    syncLunar();
+  }
+
+  /* ================= 亮度 / 缩放 / 背景 ================= */
+  function hs(v, k) {
+    var c = Math.round(v * k);
+    return 'rgb(' + c + ',' + c + ',' + c + ')';
+  }
+
+  function applyBrightness(p) {
+    var k = clamp(p / 100, 0.2, 1);
+    root.style.setProperty('--card-a', hs(22, k));
+    root.style.setProperty('--card-b', hs(12, k));
+    root.style.setProperty('--digit', hs(188, k));
+    root.style.setProperty('--ampm', hs(185, k));
+    root.style.setProperty('--lunar-c', hs(106, k));
+  }
+
+  function applyScale(p) {
+    root.style.setProperty('--scale', clamp(p, 20, 100) / 100);
+  }
+
+  function applyShowBg(on) {
+    root.dataset.bg = on ? '1' : '0';
+  }
+
+  function applyShowSecond(on) {
+    root.dataset.sec = on ? '1' : '0';
+    cardS.el.hidden = !on;
+    cardS.set(pad2(new Date().getSeconds()), '', true);
+  }
+
+  /* ================= 设置面板 ================= */
+  var setbox = $('#setbox');
+  var gear = $('#gear');
+  var panel = $('#panel');
+
+  function openPanel(on) {
+    panel.hidden = !on;
+    setbox.classList.toggle('is-open', on);
+    gear.setAttribute('aria-expanded', on ? 'true' : 'false');
+  }
+
+  gear.addEventListener('click', function (e) {
+    e.stopPropagation();
+    openPanel(panel.hidden);
+  });
+
+  document.addEventListener('pointerdown', function (e) {
+    if (panel.hidden) return;
+    if (!setbox.contains(e.target)) openPanel(false);
+  });
+
+  // —— 小时格式
+  var segBtns = panel.querySelectorAll('.seg button');
+  function syncSeg() {
+    for (var i = 0; i < segBtns.length; i++) {
+      segBtns[i].classList.toggle('on', +segBtns[i].dataset.hf === state.hourFormat);
+    }
+  }
+  for (var i = 0; i < segBtns.length; i++) {
+    segBtns[i].addEventListener('click', function () {
+      state.hourFormat = +this.dataset.hf;
+      syncSeg();
+      saveState();
+      kick();
+    });
+  }
+
+  // —— 通用滑块
+  function bindSlider(el, valEl, min, max, key, after) {
+    var live = null;
+
+    function set(v, fire) {
+      v = Math.round(clamp(v, min, max));
+      el.style.setProperty('--p', ((v - min) / (max - min)) * 100);
+      el.setAttribute('aria-valuenow', v);
+      if (valEl) valEl.textContent = v;
+      state[key] = v;
+      if (fire) { after(v); saveState(); }
+    }
+
+    function fromClientX(x) {
+      var r = el.getBoundingClientRect();
+      var p = (x - r.left) / (r.width || 1);
+      return min + p * (max - min);
+    }
+
+    el.addEventListener('pointerdown', function (e) {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      live = true;
+      set(fromClientX(e.clientX), true);
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!live) return;
+      set(fromClientX(e.clientX), true);
+    });
+    el.addEventListener('pointerup', function (e) {
+      live = null;
+      try { el.releasePointerCapture(e.pointerId); } catch (err) {}
+    });
+    el.addEventListener('pointercancel', function () { live = null; });
+
+    el.addEventListener('keydown', function (e) {
+      var d = 0;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') d = -1;
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') d = 1;
+      else if (e.key === 'Home') { set(min, true); return; }
+      else if (e.key === 'End') { set(max, true); return; }
+      else return;
+      e.preventDefault();
+      set(state[key] + d, true);
+    });
+
+    return { set: set, sync: function () { set(state[key], false); } };
+  }
+
+  var swScale = bindSlider($('#slScale'), $('#valScale'), 20, 100, 'scale', applyScale);
+  var swBright = bindSlider($('#slBright'), $('#valBright'), 20, 100, 'brightness', applyBrightness);
+
+  // —— 显示项
+  var ckBg = $('#ckBg'), ckSec = $('#ckSec'), ckLunar = $('#ckLunar');
+
+  ckBg.addEventListener('change', function () {
+    state.showBg = ckBg.checked; applyShowBg(state.showBg); saveState();
+  });
+  ckSec.addEventListener('change', function () {
+    state.showSecond = ckSec.checked; applyShowSecond(state.showSecond); saveState(); kick();
+  });
+  ckLunar.addEventListener('change', function () {
+    setLunar(ckLunar.checked); saveState();
+  });
+
+  // —— 正计时
+  $('#btnPos').addEventListener('click', function () {
+    startStopwatch();
+    openPanel(false);
+  });
+  $('#btnPosReset').addEventListener('click', function () {
+    toClock();
+  });
+
+  // —— 倒计时预设
+  var cdBtns = panel.querySelectorAll('[data-cd]');
+  for (var j = 0; j < cdBtns.length; j++) {
+    cdBtns[j].addEventListener('click', function () {
+      startCountdown(+this.dataset.cd * 60000);
+      openPanel(false);
+    });
+  }
+  $('#btnCdOff').addEventListener('click', function () {
+    toClock();
+  });
+
+  // —— 自定义滚轮
+  function makeSpin(el, key) {
+    var max = +el.dataset.max;
+    var list = el.querySelector('.spin__list');
+    var html = '';
+    for (var n = 0; n < max; n++) html += '<div>' + pad2(n) + '</div>';
+    list.innerHTML = html;
+
+    var idx = clamp(state[key] | 0, 0, max - 1);
+
+    function apply(v) {
+      idx = clamp(Math.round(v), 0, max - 1);
+      list.style.setProperty('--i', idx);
+      el.setAttribute('aria-valuenow', idx);
+      state[key] = idx;
+      saveState();
+    }
+
+    function step(d) { apply(idx + d); }
+
+    el.querySelector('.spin__up').addEventListener('click', function (e) { e.stopPropagation(); step(1); });
+    el.querySelector('.spin__dn').addEventListener('click', function (e) { e.stopPropagation(); step(-1); });
+
+    el.addEventListener('wheel', function (e) {
+      if (!e.deltaY) return;
+      e.preventDefault();
+      step(e.deltaY > 0 ? 1 : -1);
+    }, { passive: false });
+
+    var dragFrom = 0, dragIdx = 0, dragging = false;
+    el.addEventListener('pointerdown', function (e) {
+      dragging = true;
+      dragFrom = e.clientY;
+      dragIdx = idx;
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!dragging) return;
+      apply(dragIdx - Math.round((e.clientY - dragFrom) / 18));
+    });
+    el.addEventListener('pointerup', function (e) {
+      dragging = false;
+      try { el.releasePointerCapture(e.pointerId); } catch (err) {}
+    });
+
+    apply(idx);
+    return { get: function () { return idx; } };
+  }
+
+  var spinH = makeSpin($('#spinH'), 'spinH');
+  var spinM = makeSpin($('#spinM'), 'spinM');
+  var spinS = makeSpin($('#spinS'), 'spinS');
+
+  $('#btnCdCustom').addEventListener('click', function () {
+    var ms = (spinH.get() * 3600 + spinM.get() * 60 + spinS.get()) * 1000;
+    startCountdown(Math.max(1000, ms));
+    openPanel(false);
+  });
+
+  /* ================= 全屏 ================= */
+  var fsBtn = $('#fsBtn');
+
+  function isFull() {
+    return !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  fsBtn.addEventListener('click', function () {
+    var el = document.documentElement;
+    if (isFull()) {
+      (document.exitFullscreen || document.webkitExitFullscreen || function () {}).call(document);
+    } else {
+      var req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+      if (req) {
+        var r = req.call(el);
+        if (r && r.catch) r.catch(function () {});
+      }
+    }
+  });
+
+  /* ================= 键盘 ================= */
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var tag = (e.target && e.target.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+    if (e.key === ' ' || e.key === 'Enter') {
+      if (mode > 0) { e.preventDefault(); toggleRun(); }
+    } else if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      fsBtn.click();
+    } else if (e.key === 'l' || e.key === 'L') {
+      ckLunar.checked = !ckLunar.checked;
+      ckLunar.dispatchEvent(new Event('change'));
+    } else if (e.key === 'Escape') {
+      if (!panel.hidden) { openPanel(false); e.stopPropagation(); }
+    }
+  });
+
+  ppBtn.addEventListener('click', toggleRun);
+  $('#xBtn').addEventListener('click', toClock);
+
+  /* ================= 可见性 ================= */
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) {
+      clearTimeout(tickId);
+    } else {
+      render();
+      schedule();
+    }
+  });
+
+  window.addEventListener('pagehide', function () {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+  });
+
+  /* ================= 启动 ================= */
+  syncSeg();
+  swScale.sync();
+  swBright.sync();
+  applyScale(state.scale);
+  applyBrightness(state.brightness);
+  applyShowBg(state.showBg);
+  applyShowSecond(state.showSecond);
+  ckBg.checked = state.showBg;
+  ckSec.checked = state.showSecond;
+  ckLunar.checked = state.lunar;
+  if (state.lunar) setLunar(true);
+
+  render();
+  schedule();
+})();
