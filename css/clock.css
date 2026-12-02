@@ -77,7 +77,9 @@ body {
 }
 
 /* 有背景图时给农历行一点投影，避免和照片纹理糊在一起 */
-[data-has-bg="1"] .lunar { text-shadow: 0 1px 8px rgba(0, 0, 0, .9); }
+[data-has-bg="1"] .lunar {
+  text-shadow: 0 1px 10px rgba(0, 0, 0, .95), 0 0 3px rgba(0, 0, 0, .8);
+}
 [data-has-bg="1"] .hint { text-shadow: 0 1px 6px rgba(0, 0, 0, .9); }
 
 /* 关闭秒针时（两张卡）卡片按旧版比例放大 */
@@ -114,7 +116,7 @@ body {
   width: var(--card);
   height: var(--card-h);
   border-radius: var(--radius);
-  background: #000;
+  background: transparent;   /* 卡面自己带色，这里垫黑会让「不透明度」失效 */
   /* 透视：景深很浅，只给折页一点点立体感，叶片不会“跳出”卡面 */
   perspective: calc(var(--card-h) * 6);
   perspective-origin: 50% 50%;
@@ -131,7 +133,7 @@ body {
   top: 50%;
   height: var(--seam);
   transform: translateY(-50%);
-  background: #000;
+  background: var(--seam-c, #000);
   z-index: 9;
   pointer-events: none;
   border-radius: 1px;

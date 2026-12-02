@@ -22,6 +22,7 @@
     hourFormat: 0,      // 0 = 12h(带 AM/PM)  1 = 24h  2 = 024h(补零)
     scale: 80,
     brightness: 100,
+    opacity: 100,
     showBg: true,
     showSecond: true,
     lunar: false,
@@ -385,19 +386,32 @@
   }
 
   /* ================= 亮度 / 缩放 / 背景 ================= */
-  function hs(v, k) {
+  function hs(v, k, a) {
     var c = Math.round(v * k);
-    return 'rgb(' + c + ',' + c + ',' + c + ')';
+    if (a === undefined || a >= 1) return 'rgb(' + c + ',' + c + ',' + c + ')';
+    return 'rgba(' + c + ',' + c + ',' + c + ',' + a + ')';
   }
 
-  function applyBrightness(p) {
-    var k = clamp(p / 100, 0.2, 1);
-    root.style.setProperty('--card-a', hs(22, k));
-    root.style.setProperty('--card-b', hs(12, k));
-    root.style.setProperty('--digit', hs(188, k));
-    root.style.setProperty('--ampm', hs(185, k));
-    root.style.setProperty('--lunar-c', hs(106, k));
+  // 亮度 = 颜色乘系数；不透明度 = 颜色带 alpha。
+  // 两者都写进 CSS 变量，而不是给整块加 filter/opacity——那会让翻转重新栅格化。
+  function applyPaint() {
+    var k = clamp(state.brightness / 100, 0.2, 1);
+    var a = clamp(state.opacity / 100, 0.1, 1);
+    // 卡板完全跟随滑块（照片才能透出来），数字留一个下限：
+    // 数字跟着一起淡到 25% 就彻底读不出来了，而用户要的是「看见壁纸」，不是「看不见时间」
+    var da = Math.max(a, 0.55);
+
+    root.style.setProperty('--card-a', hs(22, k, a));
+    root.style.setProperty('--card-b', hs(12, k, a));
+    root.style.setProperty('--digit', hs(188, k, da));
+    root.style.setProperty('--ampm', hs(185, k, da));
+    root.style.setProperty('--seam-c', hs(0, k, Math.max(a, 0.4)));
+    // 农历行不跟着变淡；有背景图时提亮一档，否则灰字压在照片上读不出来
+    root.style.setProperty('--lunar-c', hs(root.dataset.hasBg === '1' ? 198 : 106, k));
   }
+
+  function applyBrightness() { applyPaint(); }
+  function applyOpacity() { applyPaint(); }
 
   function applyScale(p) {
     root.style.setProperty('--scale', clamp(p, 20, 100) / 100);
@@ -442,6 +456,7 @@
 
     rowVeil.hidden = !blob;
     btnBgClear.disabled = !blob;
+    applyPaint();                  // 农历行颜色依赖是否有背景图
   }
 
   /* --- IndexedDB 薄封装 --- */
@@ -614,6 +629,7 @@
 
   var swScale = bindSlider($('#slScale'), $('#valScale'), 20, 100, 'scale', applyScale);
   var swBright = bindSlider($('#slBright'), $('#valBright'), 20, 100, 'brightness', applyBrightness);
+  var swAlpha = bindSlider($('#slAlpha'), $('#valAlpha'), 10, 100, 'opacity', applyOpacity);
   var swVeil = bindSlider($('#slVeil'), $('#valVeil'), 0, 90, 'veil', applyVeil);
 
   // —— 背景图
@@ -795,13 +811,14 @@
   syncSeg();
   swScale.sync();
   swBright.sync();
+  swAlpha.sync();
   swVeil.sync();
   applyBg(null);
   if (window.indexedDB) {
     bgStore.get().then(function (blob) { if (blob) applyBg(blob); }).catch(function () {});
   }
   applyScale(state.scale);
-  applyBrightness(state.brightness);
+  applyPaint();
   applyVeil(state.veil);
   applyShowBg(state.showBg);
   applyShowSecond(state.showSecond);
