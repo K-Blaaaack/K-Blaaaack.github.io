@@ -25,6 +25,7 @@
     showBg: true,
     showSecond: true,
     lunar: false,
+    veil: 45,
     spinH: 0,
     spinM: 5,
     spinS: 0
@@ -412,6 +413,119 @@
     cardS.set(pad2(new Date().getSeconds()), '', true);
   }
 
+  /* ================= 自定义背景图 ================= */
+  // 照片放 IndexedDB（localStorage 塞不下），渲染前先缩到 2560 再编码，
+  // 免得几 MB 的原图拖慢解码、也让存储占用可控。
+  var bgEl = $('#bg');
+  var rowVeil = $('#rowVeil');
+  var btnBgClear = $('#btnBgClear');
+  var MAX_BG = 2560;
+  var bgUrl = '';
+
+  function applyVeil(p) {
+    root.style.setProperty('--veil', clamp(p, 0, 90) / 100);
+  }
+
+  function applyBg(blob) {
+    if (bgUrl) { URL.revokeObjectURL(bgUrl); bgUrl = ''; }
+
+    if (blob) {
+      bgUrl = URL.createObjectURL(blob);
+      bgEl.style.backgroundImage = 'url("' + bgUrl + '")';
+      bgEl.classList.add('is-on');
+      root.dataset.hasBg = '1';
+    } else {
+      bgEl.style.backgroundImage = '';
+      bgEl.classList.remove('is-on');
+      delete root.dataset.hasBg;
+    }
+
+    rowVeil.hidden = !blob;
+    btnBgClear.disabled = !blob;
+  }
+
+  /* --- IndexedDB 薄封装 --- */
+  function bgOpen() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error('no idb')); return; }
+      var req = indexedDB.open('flipclock', 1);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets');
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+
+  function bgRun(mode, fn) {
+    return bgOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('assets', mode);
+        var out, r;
+        try { r = fn(tx.objectStore('assets')); } catch (e) { reject(e); return; }
+        if (r) {
+          r.onsuccess = function () { out = r.result; };
+          r.onerror = function () { reject(r.error); };
+        }
+        tx.oncomplete = function () { db.close(); resolve(out); };
+        tx.onerror = function () { reject(tx.error); };
+        tx.onabort = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  var bgStore = {
+    get: function () { return bgRun('readonly', function (st) { return st.get('bg'); }); },
+    put: function (blob) { return bgRun('readwrite', function (st) { return st.put(blob, 'bg'); }); },
+    del: function () { return bgRun('readwrite', function (st) { return st.delete('bg'); }); }
+  };
+
+  /* --- 读入 → 缩放 → 编码 --- */
+  function fitImage(file, done) {
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+
+    img.onload = function () {
+      var iw = img.naturalWidth || img.width;
+      var ih = img.naturalHeight || img.height;
+      var k = Math.min(1, MAX_BG / Math.max(iw, ih));
+      var w = Math.max(1, Math.round(iw * k));
+      var h = Math.max(1, Math.round(ih * k));
+
+      var cv = document.createElement('canvas');
+      cv.width = w;
+      cv.height = h;
+      var cx = cv.getContext('2d');
+      cx.imageSmoothingEnabled = true;
+      cx.imageSmoothingQuality = 'high';
+      cx.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+
+      cv.toBlob(function (blob) {
+        if (!blob) return;
+        if (blob.type === 'image/webp') { done(blob); return; }
+        cv.toBlob(function (b2) { if (b2) done(b2); }, 'image/jpeg', .86);   // 老内核不支持 webp 编码
+      }, 'image/webp', .86);
+    };
+
+    img.onerror = function () { URL.revokeObjectURL(url); };
+    img.src = url;
+  }
+
+  function setBg(file) {
+    if (!file || !/^image\//i.test(file.type || '')) return;
+    fitImage(file, function (blob) {
+      applyBg(blob);
+      bgStore.put(blob).catch(function () {});
+    });
+  }
+
+  function clearBg() {
+    applyBg(null);
+    bgStore.del().catch(function () {});
+  }
+
   /* ================= 设置面板 ================= */
   var setbox = $('#setbox');
   var gear = $('#gear');
@@ -500,6 +614,33 @@
 
   var swScale = bindSlider($('#slScale'), $('#valScale'), 20, 100, 'scale', applyScale);
   var swBright = bindSlider($('#slBright'), $('#valBright'), 20, 100, 'brightness', applyBrightness);
+  var swVeil = bindSlider($('#slVeil'), $('#valVeil'), 0, 90, 'veil', applyVeil);
+
+  // —— 背景图
+  var fileBg = $('#fileBg');
+
+  $('#btnBgPick').addEventListener('click', function () { fileBg.click(); });
+
+  fileBg.addEventListener('change', function () {
+    if (fileBg.files && fileBg.files[0]) setBg(fileBg.files[0]);
+    fileBg.value = '';                         // 允许连续选同一个文件
+  });
+
+  btnBgClear.addEventListener('click', clearBg);
+
+  // 拖图片进来也算（顺手）
+  function hasFiles(dt) {
+    return !!dt && Array.prototype.indexOf.call(dt.types || [], 'Files') >= 0;
+  }
+  document.addEventListener('dragover', function (e) {
+    if (hasFiles(e.dataTransfer)) e.preventDefault();
+  });
+  document.addEventListener('drop', function (e) {
+    if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) return;
+    if (!hasFiles(e.dataTransfer)) return;
+    e.preventDefault();
+    setBg(e.dataTransfer.files[0]);
+  });
 
   // —— 显示项
   var ckBg = $('#ckBg'), ckSec = $('#ckSec'), ckLunar = $('#ckLunar');
@@ -654,8 +795,14 @@
   syncSeg();
   swScale.sync();
   swBright.sync();
+  swVeil.sync();
+  applyBg(null);
+  if (window.indexedDB) {
+    bgStore.get().then(function (blob) { if (blob) applyBg(blob); }).catch(function () {});
+  }
   applyScale(state.scale);
   applyBrightness(state.brightness);
+  applyVeil(state.veil);
   applyShowBg(state.showBg);
   applyShowSecond(state.showSecond);
   ckBg.checked = state.showBg;

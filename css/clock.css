@@ -51,6 +51,35 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* ---------------- 自定义背景图 ---------------- */
+.bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transition: opacity .6s ease;
+  pointer-events: none;
+}
+
+.bg.is-on { opacity: 1; }
+
+/* 压暗层：让照片上的数字和文字仍然清晰 */
+.bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: var(--veil, .45);
+  transition: opacity .2s linear;
+}
+
+/* 有背景图时给农历行一点投影，避免和照片纹理糊在一起 */
+[data-has-bg="1"] .lunar { text-shadow: 0 1px 8px rgba(0, 0, 0, .9); }
+[data-has-bg="1"] .hint { text-shadow: 0 1px 6px rgba(0, 0, 0, .9); }
+
 /* 关闭秒针时（两张卡）卡片按旧版比例放大 */
 [data-sec="0"] {
   --card-w: 47.5vw;
@@ -61,6 +90,7 @@ body {
 .stage {
   position: fixed;
   inset: 0;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -420,15 +450,34 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
+.panel__body {
+  max-height: calc(100vh - 172px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .28) transparent;
+}
+
+.panel__body::-webkit-scrollbar { width: 6px; }
+.panel__body::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, .25);
+  border-radius: 3px;
+}
+
 .rows {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.rows > li[hidden] { display: none; }
+
 .rows > li {
   display: flex;
+  flex-wrap: wrap;        /* 极窄屏兜底：放不下就换行，绝不被裁 */
   align-items: center;
+  row-gap: 6px;
   min-height: 30px;
   margin-bottom: 9px;
 }
@@ -550,10 +599,10 @@ body {
 
 /* 按钮 */
 .btn {
-  min-width: 54px;
+  min-width: 46px;
   height: 26px;
   margin-right: 6px;
-  padding: 0 10px;
+  padding: 0 9px;
   border: 0;
   border-radius: 5px;
   background: #fff;
@@ -567,6 +616,13 @@ body {
 
 .btn:hover { background: #e6e6e6; }
 .btn:active { transform: scale(.96); }
+
+.btn:disabled,
+.btn[disabled] {
+  opacity: .38;
+  cursor: default;
+  pointer-events: none;
+}
 
 .btn--dark { background: #4a4b4e; color: #fff; }
 .btn--dark:hover { background: #5a5b5e; }
