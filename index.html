@@ -8,7 +8,7 @@
 <meta name="description" content="翻页时钟 — 极简全屏翻页时钟，支持农历、正计时、倒计时与自定义时间。">
 <title>翻页时钟</title>
 <link rel="icon" href="favicon.ico">
-<link rel="stylesheet" href="css/clock.css?v=20261202.3">
+<link rel="stylesheet" href="css/clock.css?v=20261202.4">
 </head>
 <body>
 
@@ -50,15 +50,37 @@
   <div class="panel" id="panel" hidden role="dialog" aria-label="设置">
     <div class="panel__body">
     <ul class="rows">
+
+      <li class="rows__cap">外观</li>
       <li>
-        <span class="lb">小时格式</span>
-        <div class="seg" role="radiogroup" aria-label="小时格式">
-          <button type="button" data-hf="0" class="on">12h</button>
-          <button type="button" data-hf="1">24h</button>
-          <button type="button" data-hf="2">024h</button>
+        <span class="lb">数字样式</span>
+        <div class="seg" role="radiogroup" aria-label="数字样式">
+          <button type="button" data-card="1" class="on">卡片</button>
+          <button type="button" data-card="0">无遮罩</button>
         </div>
       </li>
-
+      <li>
+        <span class="lb">变化方式</span>
+        <div class="seg" role="radiogroup" aria-label="变化方式">
+          <button type="button" data-anim="1" class="on">翻页</button>
+          <button type="button" data-anim="0">跳动</button>
+        </div>
+      </li>
+      <li id="rowDur">
+        <span class="lb">翻页速度</span>
+        <div class="slider" id="slDur" role="slider" tabindex="0" aria-label="翻页速度" aria-valuemin="200" aria-valuemax="900">
+          <div class="slider__track"><div class="slider__fill"></div></div>
+          <div class="slider__knob"></div>
+        </div>
+        <span class="val" id="valDur">520</span>
+      </li>
+      <li>
+        <span class="lb">字重</span>
+        <div class="seg" role="radiogroup" aria-label="字重">
+          <button type="button" data-weight="400">常规</button>
+          <button type="button" data-weight="700" class="on">粗体</button>
+        </div>
+      </li>
       <li>
         <span class="lb">缩放比例</span>
         <div class="slider" id="slScale" role="slider" tabindex="0" aria-label="缩放比例" aria-valuemin="20" aria-valuemax="100">
@@ -86,6 +108,16 @@
         <span class="val" id="valAlpha">100</span>
       </li>
 
+      <li class="rows__cap">显示</li>
+      <li>
+        <span class="lb">小时格式</span>
+        <div class="seg" role="radiogroup" aria-label="小时格式">
+          <button type="button" data-hf="0" class="on">12h</button>
+          <button type="button" data-hf="1">24h</button>
+          <button type="button" data-hf="2">024h</button>
+        </div>
+      </li>
+
       <li>
         <span class="lb">显示</span>
         <label class="chk"><input type="checkbox" id="ckBg" checked><span>背景</span></label>
@@ -93,6 +125,7 @@
         <label class="chk"><input type="checkbox" id="ckLunar"><span>农历</span></label>
       </li>
 
+      <li class="rows__cap">背景</li>
       <li>
         <span class="lb">背景图</span>
         <button type="button" class="btn" id="btnBgPick">选择图片</button>
@@ -109,6 +142,7 @@
         <span class="val" id="valVeil">45</span>
       </li>
 
+      <li class="rows__cap">计时</li>
       <li>
         <span class="lb">正计时</span>
         <button type="button" class="btn" id="btnPos">开始</button>
@@ -150,6 +184,6 @@
 
 <noscript><p class="noscript">翻页时钟需要 JavaScript。</p></noscript>
 
-<script src="js/clock.js?v=20261202.3" defer></script>
+<script src="js/clock.js?v=20261202.4" defer></script>
 </body>
 </html>

@@ -19,6 +19,10 @@
 
   /* ================= 默认值与持久化 ================= */
   var DEFAULTS = {
+    cardStyle: 1,       // 1 = 带卡片底板  0 = 无遮罩，只留数字
+    anim: 1,            // 1 = 翻页  0 = 直接跳动
+    dur: 520,           // 翻页时长(ms)
+    weight: 700,        // 数字字重
     hourFormat: 0,      // 0 = 12h(带 AM/PM)  1 = 24h  2 = 024h(补零)
     scale: 80,
     brightness: 100,
@@ -101,11 +105,12 @@
     var ft = el.querySelector('.flap--t .face');
     var fb = el.querySelector('.flap--b .face');
 
-    var cur = null, curAp = '', settled = false, fallback = 0;
+    var cur = null, curAp = '', settled = false, fallback = 0, mid = 0;
 
     function settle() {
       clearTimeout(fallback);
-      el.classList.remove('is-flipping');
+      clearTimeout(mid);
+      el.classList.remove('is-flipping', 'is-squash');
       paint(ht, cur, curAp, false);
       paint(hb, cur, curAp, true);
       settled = true;
@@ -129,6 +134,28 @@
           settle();
           paint(ft, cur, curAp, false);
           paint(fb, cur, curAp, true);
+          return;
+        }
+
+        // 无遮罩时没有卡板挡着，两片叶子会和新旧数字叠成双影，
+        // 改用「上半压扁 → 换字 → 下半展开」的折法
+        if (!state.cardStyle) {
+          paint(ht, prev, prevAp, false);
+          paint(hb, prev, prevAp, true);
+
+          if (el.classList.contains('is-squash')) {
+            el.classList.remove('is-squash');
+            void el.offsetWidth;
+          }
+          el.classList.add('is-squash');
+
+          mid = setTimeout(function () {
+            paint(ht, text, ap, false);
+            paint(hb, text, ap, true);
+          }, state.dur * 0.5);
+
+          clearTimeout(fallback);
+          fallback = setTimeout(settle, state.dur + 60);
           return;
         }
 
@@ -210,9 +237,11 @@
       ap = '';
     }
 
-    cardH.set(hourText(h, mode === 0), ap);
-    cardM.set(pad2(m), '');
-    if (state.showSecond) cardS.set(pad2(s), '');
+    // 跳动模式 = 直接换字，不跑翻转
+    var instant = !state.anim;
+    cardH.set(hourText(h, mode === 0), ap, instant);
+    cardM.set(pad2(m), '', instant);
+    if (state.showSecond) cardS.set(pad2(s), '', instant);
 
     // 农历日期跨天时才重算
     if (state.lunar) syncLunar();
@@ -421,6 +450,15 @@
     root.dataset.bg = on ? '1' : '0';
   }
 
+  var rowDur = $('#rowDur');
+
+  function applyStyle() {
+    root.dataset.plate = state.cardStyle ? '1' : '0';   // 别叫 data-card，会和面板里的按钮属性撞
+    root.style.setProperty('--weight', state.weight);
+    root.style.setProperty('--dur', clamp(state.dur, 200, 900) + 'ms');
+    rowDur.hidden = !state.anim;      // 跳动模式下调时长没有意义
+  }
+
   function applyShowSecond(on) {
     root.dataset.sec = on ? '1' : '0';
     cardS.el.hidden = !on;
@@ -563,7 +601,7 @@
   });
 
   // —— 小时格式
-  var segBtns = panel.querySelectorAll('.seg button');
+  var segBtns = panel.querySelectorAll('.seg button[data-hf]');   // 只认小时格式，别把新加的 seg 也挂上
   function syncSeg() {
     for (var i = 0; i < segBtns.length; i++) {
       segBtns[i].classList.toggle('on', +segBtns[i].dataset.hf === state.hourFormat);
@@ -577,6 +615,31 @@
       kick();
     });
   }
+
+  // —— 数字样式 / 变化方式 / 字重
+  function bindSeg(sel, attr, key, cast) {
+    var btns = panel.querySelectorAll(sel);
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].addEventListener('click', function () {
+        state[key] = cast(this.dataset[attr]);
+        syncSegOne(btns, attr, key, cast);
+        applyStyle();
+        saveState();
+        kick();
+      });
+    }
+    return { sync: function () { syncSegOne(btns, attr, key, cast); } };
+  }
+
+  function syncSegOne(btns, attr, key, cast) {
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('on', cast(btns[i].dataset[attr]) === state[key]);
+    }
+  }
+
+  var segCard = bindSeg('[data-card]', 'card', 'cardStyle', Number);
+  var segAnim = bindSeg('[data-anim]', 'anim', 'anim', Number);
+  var segWeight = bindSeg('[data-weight]', 'weight', 'weight', Number);
 
   // —— 通用滑块
   function bindSlider(el, valEl, min, max, key, after) {
@@ -630,6 +693,7 @@
   var swScale = bindSlider($('#slScale'), $('#valScale'), 20, 100, 'scale', applyScale);
   var swBright = bindSlider($('#slBright'), $('#valBright'), 20, 100, 'brightness', applyBrightness);
   var swAlpha = bindSlider($('#slAlpha'), $('#valAlpha'), 10, 100, 'opacity', applyOpacity);
+  var swDur = bindSlider($('#slDur'), $('#valDur'), 200, 900, 'dur', applyStyle);
   var swVeil = bindSlider($('#slVeil'), $('#valVeil'), 0, 90, 'veil', applyVeil);
 
   // —— 背景图
@@ -812,6 +876,10 @@
   swScale.sync();
   swBright.sync();
   swAlpha.sync();
+  swDur.sync();
+  segCard.sync();
+  segAnim.sync();
+  segWeight.sync();
   swVeil.sync();
   applyBg(null);
   if (window.indexedDB) {
@@ -819,6 +887,7 @@
   }
   applyScale(state.scale);
   applyPaint();
+  applyStyle();
   applyVeil(state.veil);
   applyShowBg(state.showBg);
   applyShowSecond(state.showSecond);

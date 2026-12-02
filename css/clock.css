@@ -21,6 +21,7 @@
   --radius: calc(min(var(--card), var(--card-h)) * .08);
   --seam: calc(var(--card-h) * .015);
   --dur: 520ms;
+  --weight: 700;
 
   /* —— 材质（亮度调节由 JS 写入这三个变量，不再用 filter）—— */
   --card-a: #161616;
@@ -175,7 +176,11 @@ body {
   background: linear-gradient(180deg, var(--card-a) 0%, var(--card-b) 100%);
 }
 
-[data-bg="0"] .face { background: none; }
+[data-bg="0"] .face,
+[data-plate="0"] .face { background: none; }
+
+/* 无遮罩：没有卡板也就没有中缝，只留数字自己翻 */
+[data-plate="0"] .card::after { display: none; }
 
 .half--t .face,
 .flap--t .face { top: 0; }
@@ -185,7 +190,7 @@ body {
 
 .digit {
   font-size: calc(var(--card-h) * .825);
-  font-weight: 700;
+  font-weight: var(--weight, 700);
   line-height: 1;
   color: var(--digit);
   font-variant-numeric: tabular-nums;
@@ -266,6 +271,19 @@ body {
 @keyframes shadeDown {
   from { opacity: .42; }
   to   { opacity: 0; }
+}
+
+/* 无遮罩模式：整张数字压扁→（中点换字）→展开。
+   没有卡板时「对折」必然露出半张空白，所以不用两片叶子，改整块压扁。 */
+.card.is-squash {
+  animation: squashAll var(--dur) cubic-bezier(.45, 0, .55, 1) both;
+}
+
+@keyframes squashAll {
+  0%   { transform: scaleY(1); }
+  45%  { transform: scaleY(0); }
+  55%  { transform: scaleY(0); }
+  100% { transform: scaleY(1); }
 }
 
 /* ---------------- 农历 ---------------- */
@@ -474,6 +492,22 @@ body {
 }
 
 .rows > li[hidden] { display: none; }
+
+.rows > .rows__cap {
+  display: block;
+  margin: 14px 0 8px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(255, 255, 255, .07);
+  color: #7c7c7c;
+  font-size: 11px;
+  letter-spacing: .18em;
+}
+
+.rows > .rows__cap:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
 
 .rows > li {
   display: flex;
