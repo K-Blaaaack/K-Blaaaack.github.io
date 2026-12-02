@@ -9,6 +9,12 @@
   'use strict';
 
   var root = document.documentElement;
+
+  // 取本脚本 URL 上的 ?v=，给按需加载的 lunar.js 复用同一个版本号，
+  // 免得换了版本浏览器还拿着旧的 CSS/JS（静态托管没有文件名哈希）
+  var SELF = (document.currentScript && document.currentScript.src) || '';
+  var VM = /[?&]v=([^&]+)/.exec(SELF);
+  var VER = VM ? '?v=' + VM[1] : '';
   var $ = function (sel, ctx) { return (ctx || document).querySelector(sel); };
 
   /* ================= 默认值与持久化 ================= */
@@ -324,7 +330,7 @@
     lunarLoading = true;
 
     var s = document.createElement('script');
-    s.src = 'js/lunar.js';
+    s.src = 'js/lunar.js' + VER;
     s.async = true;
     s.onload = function () { lunarApi = window.LunarCal || null; lunarLoading = false; done(); };
     s.onerror = function () { lunarLoading = false; };

@@ -65,3 +65,9 @@ CNAME           k-black.top
 ## 部署
 
 纯静态，任意静态托管直接放根目录即可，不需要构建步骤。
+
+**改完 `css/` 或 `js/` 记得把 `index.html` 里三处 `?v=` 的版本号改一下**（`js/lunar.js` 会自动复用
+同一个版本号）。静态资源没有文件名哈希，不改版本号的话浏览器/CDN 会继续用缓存里的旧文件——
+踩过这个坑：HTML 更新了、CSS 还是旧的，页面就停在上一版的布局。
+
+仓库里另带一个 `_headers`，Cloudflare Pages 会据此让 html/css/js 每次都回源校验（GitHub Pages 会忽略它）。

@@ -1,0 +1,14 @@
+# Cloudflare Pages 响应头：静态资源不带文件名哈希，必须让浏览器每次都回源校验
+# （GitHub Pages 会忽略此文件；那边靠 index.html 里的 ?v= 版本号兜底）
+
+/*
+  X-Content-Type-Options: nosniff
+
+/*.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/css/*
+  Cache-Control: public, max-age=0, must-revalidate
+
+/js/*
+  Cache-Control: public, max-age=0, must-revalidate
